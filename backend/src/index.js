@@ -5,7 +5,7 @@ const config = require("./config");
 config.assertProductionConfig();
 
 const { createApp } = require("./app");
-const { isAuthenticated } = require("./middleware/auth");
+const { currentUser } = require("./middleware/auth");
 const conversations = require("./repositories/conversations");
 const inbox = require("./services/inbox");
 const db = require("./db");
@@ -14,8 +14,14 @@ const log = require("./lib/logger")("server");
 const app = createApp();
 const server = http.createServer(app);
 const io = new Server(server, {
-  // Same-origin only, and only for signed-in dashboards.
-  allowRequest: (req, done) => done(null, isAuthenticated(req)),
+  // Same-origin only, and only for organization admins: live messages are organization data.
+  allowRequest: (req, done) => done(null, Boolean(currentUser(req)?.orgId)),
+});
+// Each dashboard hears only its own organization's messages.
+io.on("connection", (socket) => {
+  const user = currentUser(socket.request);
+  if (user?.orgId) socket.join(`org:${user.orgId}`);
+  else socket.disconnect(true);
 });
 
 app.set("io", io);

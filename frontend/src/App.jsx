@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Dashboard from './components/Dashboard';
 import Login from './components/Login';
 import MessagesPage from './components/MessagesPage';
+import SuperAdmin from './components/SuperAdmin';
 import RiverbornMark from './components/RiverbornMark';
 import { api } from './lib/api';
 import { channelMeta } from './lib/channels';
@@ -13,11 +14,14 @@ function takeConnectionNotice() {
   const params = new URLSearchParams(window.location.search);
   const connected = params.get('connected');
   const error = params.get('error');
+  const taken = params.get('taken');
   if (!connected && !error) return null;
   window.history.replaceState({}, '', window.location.pathname);
-  return error
-    ? { type: 'error', text: error }
-    : { type: 'success', text: `${channelMeta(connected).label} connected.` };
+  if (error) return { type: 'error', text: error };
+  const label = channelMeta(connected).label;
+  return taken
+    ? { type: 'error', text: `${label} connected. Skipped, because another organization already connected them: ${taken}` }
+    : { type: 'success', text: `${label} connected.` };
 }
 
 const NAV = [
@@ -27,17 +31,27 @@ const NAV = [
 
 function App() {
   const [session, setSession] = useState('loading');
+  const [user, setUser] = useState(null);
+  const [allowSignup, setAllowSignup] = useState(false);
   const [route, setRoute] = useState(() => getRouteFromPath(window.location.pathname));
   const [notice, setNotice] = useState(takeConnectionNotice);
 
-  useEffect(() => {
+  const loadSession = useCallback(() => {
     api('/api/auth/session')
-      .then((data) => setSession(data.authenticated ? 'active' : 'signed-out'))
+      .then((data) => {
+        setUser(data.user);
+        setAllowSignup(data.allowSignup);
+        setSession(data.authenticated ? 'active' : 'signed-out');
+      })
       .catch(() => setSession('signed-out'));
+  }, []);
+
+  useEffect(() => {
+    loadSession();
     const onExpired = () => setSession('signed-out');
     window.addEventListener('session-expired', onExpired);
     return () => window.removeEventListener('session-expired', onExpired);
-  }, []);
+  }, [loadSession]);
 
   // Keep the page in sync with browser back/forward navigation.
   useEffect(() => {
@@ -57,7 +71,11 @@ function App() {
   };
 
   if (session === 'loading') return <div className="min-h-screen bg-midnight" />;
-  if (session === 'signed-out') return <Login onSuccess={() => setSession('active')} />;
+  if (session === 'signed-out') return <Login onSuccess={loadSession} allowSignup={allowSignup} />;
+
+  const isSuperAdmin = user?.role === 'super_admin';
+  const organization = user?.organization;
+  const isSuspended = organization && organization.status !== 'active';
 
   return (
     <div className="flex flex-col h-screen max-h-screen overflow-hidden bg-midnight">
@@ -66,11 +84,14 @@ function App() {
           <RiverbornMark size={38} className="shadow-[0_4px_20px_rgba(212,245,60,0.25)] rounded-[10px]" />
           <div className="flex flex-col leading-tight">
             <h1 className="text-xl font-bold tracking-tight text-frost">Sharathi</h1>
-            <span className="text-[10px] font-semibold tracking-wider text-mist/70 uppercase">by Riverborn</span>
+            <span className="text-[10px] font-semibold tracking-wider text-mist/70 uppercase">
+              {isSuperAdmin ? 'Platform admin' : organization?.name}
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-3">
+          {!isSuperAdmin && !isSuspended && (
           <nav className="flex items-center gap-1 p-1 rounded-xl bg-black/20 border border-border">
             {NAV.map((item) => (
               <button
@@ -85,6 +106,8 @@ function App() {
               </button>
             ))}
           </nav>
+          )}
+          <span className="hidden md:inline text-xs text-mist/60">{user?.email}</span>
           <button onClick={signOut} className="text-xs text-mist/70 hover:text-frost px-2 py-2">
             Sign out
           </button>
@@ -106,7 +129,17 @@ function App() {
       )}
 
       <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
-        {route === 'messages' ? <MessagesPage /> : <Dashboard />}
+        {isSuperAdmin ? (
+          <SuperAdmin />
+        ) : isSuspended ? (
+          <main className="flex-1 flex items-center justify-center p-8 text-sm text-mist/80 text-center">
+            {organization.name} is suspended. Contact the platform admin.
+          </main>
+        ) : route === 'messages' ? (
+          <MessagesPage />
+        ) : (
+          <Dashboard />
+        )}
       </div>
 
       <footer className="px-8 py-3 text-center text-[11px] text-mist/50 border-t border-border flex-shrink-0">

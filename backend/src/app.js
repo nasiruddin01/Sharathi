@@ -1,12 +1,14 @@
 const path = require("path");
 const express = require("express");
-const { requireAuth } = require("./middleware/auth");
+const { requireAuth, requireSuperAdmin, requireOrgAdmin } = require("./middleware/auth");
+const { ensureSuperAdmin } = require("./services/accounts");
 const db = require("./db");
 const log = require("./lib/logger")("http");
 
 const clientBuild = path.join(__dirname, "../../frontend/dist");
 
 function createApp() {
+  ensureSuperAdmin();
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", "loopback");
@@ -32,10 +34,12 @@ function createApp() {
   app.use("/api", express.json({ limit: "100kb" }));
   app.use("/api/auth", require("./routes/auth"));
   app.use("/api", requireAuth);
-  app.use("/api/messages", require("./routes/messages"));
-  app.use("/api/platforms", require("./routes/platforms"));
-  app.use("/api/settings", require("./routes/settings"));
-  app.use("/api/chat", require("./routes/chat"));
+  app.use("/api/admin", requireSuperAdmin, require("./routes/admin"));
+  // Everything below is one organization's own data, reachable only by its admin.
+  app.use("/api/messages", requireOrgAdmin, require("./routes/messages"));
+  app.use("/api/platforms", requireOrgAdmin, require("./routes/platforms"));
+  app.use("/api/settings", requireOrgAdmin, require("./routes/settings"));
+  app.use("/api/chat", requireOrgAdmin, require("./routes/chat"));
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found." }));
 
   app.use(express.static(clientBuild));

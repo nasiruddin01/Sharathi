@@ -37,6 +37,24 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
+const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+/** scrypt with a per-password salt; the result is self-describing. */
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 32, SCRYPT);
+  return `scrypt$${salt.toString("base64url")}$${hash.toString("base64url")}`;
+}
+
+function verifyPassword(password, stored) {
+  if (typeof password !== "string" || typeof stored !== "string") return false;
+  const [scheme, salt, hash] = stored.split("$");
+  if (scheme !== "scrypt" || !salt || !hash) return false;
+  const expected = Buffer.from(hash, "base64url");
+  const actual = crypto.scryptSync(password, Buffer.from(salt, "base64url"), expected.length, SCRYPT);
+  return crypto.timingSafeEqual(actual, expected);
+}
+
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString("base64url");
 const sha256Base64Url = (value) => crypto.createHash("sha256").update(value).digest("base64url");
 
@@ -48,4 +66,6 @@ module.exports = {
   randomToken,
   sha256Base64Url,
   sessionKey,
+  hashPassword,
+  verifyPassword,
 };

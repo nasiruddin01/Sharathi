@@ -1,6 +1,5 @@
 const config = require("../../config");
 const graph = require("./graphClient");
-const { HttpError } = require("../../lib/errors");
 
 const redirectUri = () => config.meta.redirectUri || `${config.publicBaseUrl}/facebook-callback`;
 
@@ -34,18 +33,7 @@ async function fetchManagedPages(code) {
     fields: "id,name,access_token,instagram_business_account{id,username}",
     limit: 100,
   });
-  return allowedPages(pages.data || []);
-}
-
-/** Keeps only the Pages listed in META_ALLOWED_PAGE_IDS, when that list is set. */
-function allowedPages(pages) {
-  const allowed = config.meta.allowedPageIds;
-  if (!allowed.length) return pages;
-  const kept = pages.filter((page) => allowed.includes(page.id));
-  if (!kept.length) {
-    throw new HttpError(400, "None of the Pages you allowed are in META_ALLOWED_PAGE_IDS.");
-  }
-  return kept;
+  return pages.data || [];
 }
 
 /** Routes the Page's messaging webhooks (and those of its linked Instagram account) to this app. */
@@ -57,4 +45,4 @@ const subscribePage = (page) =>
 /** Stops the Page's webhooks reaching this app. */
 const unsubscribePage = (pageId, token) => graph.delete(`/${pageId}/subscribed_apps`, token);
 
-module.exports = { redirectUri, buildAuthUrl, fetchManagedPages, allowedPages, subscribePage, unsubscribePage };
+module.exports = { redirectUri, buildAuthUrl, fetchManagedPages, subscribePage, unsubscribePage };

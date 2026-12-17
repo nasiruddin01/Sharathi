@@ -90,7 +90,7 @@ echo "==> Checking https://$DOMAIN"
 for _ in $(seq 1 30); do
   if curl -fsS "https://$DOMAIN/healthz" >/dev/null 2>&1; then
     echo "Live: https://$DOMAIN"
-    echo "The dashboard password is ADMIN_PASSWORD in backend/.env"
+    echo "Super admin: sign in as SUPER_ADMIN_EMAIL (default admin) with ADMIN_PASSWORD from backend/.env"
     exit 0
   fi
   sleep 4

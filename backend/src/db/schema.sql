@@ -41,3 +41,24 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- A customer workspace. Every connection and conversation belongs to exactly one.
+CREATE TABLE IF NOT EXISTS organizations (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  prompt     TEXT,                       -- NULL uses the generic default
+  knowledge  TEXT NOT NULL DEFAULT '',   -- company and product facts the agent may use
+  created_at INTEGER NOT NULL
+);
+
+-- super_admin manages organizations only; org_admin runs exactly one organization.
+CREATE TABLE IF NOT EXISTS users (
+  id            INTEGER PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('super_admin', 'org_admin')),
+  org_id        INTEGER UNIQUE REFERENCES organizations (id) ON DELETE CASCADE,
+  created_at    INTEGER NOT NULL,
+  CHECK ((role = 'super_admin') = (org_id IS NULL))
+);

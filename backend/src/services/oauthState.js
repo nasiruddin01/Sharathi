@@ -3,13 +3,16 @@ const { randomToken } = require("../lib/crypto");
 const TTL_MS = 10 * 60 * 1000;
 const pending = new Map();
 
-/** Starts a login. The state protects against CSRF; the verifier is for PKCE. */
-function begin(channelId) {
+/**
+ * Starts a login for one organization. The state protects against CSRF and records which
+ * organization the accounts will belong to; the verifier is for PKCE.
+ */
+function begin(channelId, orgId) {
   const now = Date.now();
   for (const [state, entry] of pending) if (entry.expiresAt < now) pending.delete(state);
 
   const state = randomToken();
-  const entry = { channelId, codeVerifier: randomToken(48), expiresAt: now + TTL_MS };
+  const entry = { channelId, orgId, codeVerifier: randomToken(48), expiresAt: now + TTL_MS };
   pending.set(state, entry);
   return { state, codeVerifier: entry.codeVerifier };
 }

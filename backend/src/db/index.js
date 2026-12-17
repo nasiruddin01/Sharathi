@@ -10,5 +10,6 @@ const db = new Database(isMemory ? ":memory:" : path.join(config.dataDir, "shara
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 db.exec(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
+require("./migrate")(db);
 
 module.exports = db;

@@ -15,7 +15,11 @@ const config = {
   dataDir: path.resolve(env.DATA_DIR || path.join(__dirname, "../../data")),
 
   auth: {
+    // The first super admin is created from these on boot; later changes are made in the app.
+    superAdminEmail: (env.SUPER_ADMIN_EMAIL || "admin").trim().toLowerCase(),
     adminPassword: env.ADMIN_PASSWORD || "",
+    // Anyone can create an organization unless this is "false".
+    allowSignup: env.ALLOW_SIGNUP !== "false",
     sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
   },
   // Encrypts platform tokens at rest and signs dashboard sessions.
@@ -35,11 +39,6 @@ const config = {
     verifyToken: env.META_VERIFY_TOKEN || "",
     redirectUri: env.META_REDIRECT_URI || "",
     pageAccessToken: env.PAGE_ACCESS_TOKEN || "",
-    // Meta hands back every Page the user ever allowed; only these are connected. Empty allows all.
-    allowedPageIds: (env.META_ALLOWED_PAGE_IDS || "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
   },
 
   whatsapp: {

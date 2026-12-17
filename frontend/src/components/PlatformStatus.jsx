@@ -26,15 +26,15 @@ function CopyRow({ label, value }) {
 }
 
 function ChannelRow({ channel, onDisconnect }) {
-  const { accounts, missingEnv } = channel;
+  const { accounts, setupNeeded } = channel;
   const isConnected = accounts.some((account) => !account.managedByEnv);
   // Tokens from .env are not checked against the platform, so do not claim they work.
   const status = isConnected
     ? 'Connected'
     : accounts.length
-      ? 'Configured in .env'
-      : missingEnv.length
-        ? 'Setup needed'
+      ? 'Set up by the platform team'
+      : setupNeeded || !channel.canConnect
+        ? 'Not available yet'
         : 'Ready to connect';
 
   return (
@@ -63,7 +63,7 @@ function ChannelRow({ channel, onDisconnect }) {
           <div className="flex items-center justify-between gap-3 text-xs">
             <span className="text-frost truncate">{account.name}</span>
             {account.managedByEnv ? (
-              <span className="text-[10px] text-mist/60">Set in .env</span>
+              <span className="text-[10px] text-mist/60">Managed by platform</span>
             ) : (
               <button
                 onClick={() => onDisconnect(channel, account)}
@@ -80,9 +80,9 @@ function ChannelRow({ channel, onDisconnect }) {
       <details className="ml-11 group">
         <summary className="text-[11px] text-mist/60 hover:text-frost cursor-pointer">Setup details</summary>
         <div className="mt-2 flex flex-col gap-2">
-          {missingEnv.length > 0 && (
+          {setupNeeded && (
             <p className="text-[11px] text-amber-300 break-words">
-              Add to backend/.env and restart: <span className="font-mono">{missingEnv.join(', ')}</span>
+              The platform team has not finished setting up {channel.label} on this server yet.
             </p>
           )}
           <CopyRow label="Webhook URL" value={channel.webhookUrl} />

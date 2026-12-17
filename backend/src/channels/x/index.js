@@ -2,7 +2,7 @@ const crypto = require("crypto");
 const config = require("../../config");
 const connections = require("../../repositories/connections");
 const { hmacSha256, safeEqual, sha256Base64Url } = require("../../lib/crypto");
-const { describeApiError } = require("../../lib/errors");
+const { HttpError, describeApiError } = require("../../lib/errors");
 const api = require("./api");
 const { getSession } = require("./chatSession");
 
@@ -76,7 +76,7 @@ module.exports = {
     return `https://x.com/i/oauth2/authorize?${params}`;
   },
 
-  async handleCallback({ code, codeVerifier }) {
+  async handleCallback({ code, codeVerifier, orgId }) {
     const credentials = await api.requestToken({
       grant_type: "authorization_code",
       code,
@@ -84,15 +84,16 @@ module.exports = {
       code_verifier: codeVerifier,
     });
     const { data: user } = await api.request("get", "/users/me", credentials.accessToken);
-    const account = { channel: "x", accountId: user.id, name: `@${user.username}`, credentials };
-    connections.save(account);
+    const account = { orgId, channel: "x", accountId: user.id, name: `@${user.username}`, credentials };
+    // One X account belongs to one organization.
+    if (!connections.save(account)) throw new HttpError(409, `${account.name} is connected by another organization.`);
 
     const warning = await subscribe(user.id).then(
       () => null,
       (error) => `Webhook subscription failed: ${describeApiError(error)}`,
     );
     if (warning) connections.save({ ...account, warning });
-    return 1;
+    return { connected: 1, taken: [] };
   },
 
   /** Only well-formed, signed challenges are answered; see X's "Validate the CRC request". */

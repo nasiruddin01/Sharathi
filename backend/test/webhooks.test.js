@@ -5,12 +5,21 @@ const { hmacSha256 } = require("../src/lib/crypto");
 const aiAgent = require("../src/services/aiAgent");
 const channels = require("../src/channels");
 const conversations = require("../src/repositories/conversations");
+const connections = require("../src/repositories/connections");
+const organizations = require("../src/repositories/organizations");
 
 let server;
+let orgId;
 const sent = [];
+const list = () => conversations.list(orgId);
 
 before(async () => {
   server = await startServer();
+  orgId = organizations.defaultId();
+  // Events are answered only for accounts an organization connected.
+  for (const [channel, accountId] of [["facebook", "page1"], ["instagram", "page1"], ["linkedin", "99"]]) {
+    connections.save({ orgId, channel, accountId, name: accountId, credentials: { accessToken: "T" } });
+  }
   mock.method(aiAgent, "generateReply", async () => "Riverborn builds AI systems.");
   for (const channel of channels.all) {
     mock.method(channel, "send", async (message) => void sent.push({ channel: channel.id, ...message }));
@@ -19,7 +28,7 @@ before(async () => {
 after(() => server.close());
 beforeEach(() => {
   sent.length = 0;
-  conversations.removeAll();
+  conversations.removeAll(orgId);
 });
 
 const post = (path, body, headers) =>
@@ -57,7 +66,7 @@ test("webhooks with a bad signature are rejected", async () => {
   assert.equal((await post("/webhook/meta", body)).status, 401);
   assert.equal((await post("/webhook/x", body)).status, 401);
   assert.equal((await post("/webhook/linkedin", body)).status, 401);
-  assert.equal(conversations.list().length, 0);
+  assert.equal(list().length, 0);
 });
 
 for (const [object, channel] of [
@@ -68,7 +77,7 @@ for (const [object, channel] of [
     const payload = messaging(object, `mid-${channel}`);
     await postMeta(payload);
     await postMeta(payload);
-    await waitFor(() => conversations.list()[0]?.lastMessage?.role === "assistant");
+    await waitFor(() => list()[0]?.lastMessage?.role === "assistant");
     assert.equal(sent.length, 1);
     assert.deepEqual(
       { channel: sent[0].channel, accountId: sent[0].accountId, contactId: sent[0].contactId },
@@ -80,7 +89,7 @@ for (const [object, channel] of [
 test("echoes of our own messages are ignored", async () => {
   await postMeta(messaging("page", "mid-echo", { is_echo: true }));
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(conversations.list().length, 0);
+  assert.equal(list().length, 0);
 });
 
 test("WhatsApp text messages are answered, other numbers and statuses are not", async () => {
@@ -106,8 +115,8 @@ test("WhatsApp text messages are answered, other numbers and statuses are not", 
   });
   await waitFor(() => sent.length === 1);
   assert.equal(sent[0].contactId, "8801700000000");
-  assert.equal(conversations.list().length, 1);
-  assert.equal(conversations.list()[0].contactName, "Rahim");
+  assert.equal(list().length, 1);
+  assert.equal(list()[0].contactName, "Rahim");
 });
 
 test("LinkedIn comments are answered, our own and likes are not", async () => {
@@ -160,8 +169,29 @@ test("a failed delivery is kept and marked in the inbox", async () => {
     throw new Error("token expired");
   });
   await postMeta(messaging("page", "mid-fail"));
-  await waitFor(() => conversations.list()[0]?.lastMessage?.role === "assistant");
-  const [last] = conversations.messages(conversations.list()[0].id).slice(-1);
+  await waitFor(() => list()[0]?.lastMessage?.role === "assistant");
+  const [last] = conversations.messages(list()[0].id).slice(-1);
   assert.equal(last.status, "failed");
   assert.equal(last.error, "token expired");
+});
+
+test("messages for an account no organization connected are ignored", async () => {
+  const payload = messaging("page", "mid-stranger");
+  payload.entry[0].id = "stranger";
+  payload.entry[0].messaging[0].recipient.id = "stranger";
+  await postMeta(payload);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(sent.length, 0);
+  assert.equal(list().length, 0);
+});
+
+test("a suspended organization's agent stays silent", async () => {
+  organizations.setStatus(orgId, "suspended");
+  try {
+    await postMeta(messaging("page", "mid-suspended"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(sent.length, 0);
+  } finally {
+    organizations.setStatus(orgId, "active");
+  }
 });

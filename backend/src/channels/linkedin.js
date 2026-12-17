@@ -87,7 +87,7 @@ module.exports = {
     return `https://www.linkedin.com/oauth/v2/authorization?${params}`;
   },
 
-  async handleCallback({ code }) {
+  async handleCallback({ code, orgId }) {
     const credentials = await requestToken({
       grant_type: "authorization_code",
       code,
@@ -101,20 +101,30 @@ module.exports = {
       throw new HttpError(400, "You are not an administrator of any LinkedIn Page.");
     }
 
+    const taken = [];
+    let connected = 0;
     for (const acl of data.elements) {
       const organizationUrn = acl.organization || acl.organizationTarget;
       const accountId = organizationUrn.split(":").pop();
+      const owner = connections.find("linkedin", accountId);
       const name = await rest
         .get(`/organizations/${accountId}`, { headers: headers(credentials.accessToken) })
         .then((response) => response.data.localizedName)
         .catch(() => `LinkedIn Page ${accountId}`);
+      // One LinkedIn Page belongs to one organization.
+      if (owner && owner.orgId !== orgId) {
+        taken.push(name);
+        continue;
+      }
       const warning = await subscribe(credentials.accessToken, acl.roleAssignee, organizationUrn).then(
         () => null,
         (error) => `Webhook subscription failed: ${describeApiError(error)}`,
       );
-      connections.save({ channel: "linkedin", accountId, name, credentials, warning });
+      connections.save({ orgId, channel: "linkedin", accountId, name, credentials, warning });
+      connected += 1;
     }
-    return data.elements.length;
+    if (!connected) throw new HttpError(409, `Already connected by another organization: ${taken.join(", ")}`);
+    return { connected, taken };
   },
 
   answerChallenge({ challengeCode }) {

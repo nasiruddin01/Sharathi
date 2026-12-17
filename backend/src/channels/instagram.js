@@ -2,7 +2,8 @@ const connections = require("../repositories/connections");
 const graph = require("./meta/graphClient");
 const oauth = require("./meta/oauth");
 const { parseMessagingEvents } = require("./meta/webhook");
-const { HttpError, describeApiError } = require("../lib/errors");
+const { HttpError } = require("../lib/errors");
+const { connectOwned } = require("./meta/connect");
 
 // Requested separately from Facebook: asking for a permission the Meta app does
 // not have yet would otherwise break the Facebook login as well.
@@ -25,7 +26,7 @@ module.exports = {
 
   buildAuthUrl: ({ state }) => oauth.buildAuthUrl({ state, scopes: SCOPES }),
 
-  async handleCallback({ code }) {
+  async handleCallback({ code, orgId }) {
     const pages = (await oauth.fetchManagedPages(code)).filter((page) => page.instagram_business_account);
     if (!pages.length) {
       throw new HttpError(
@@ -33,22 +34,14 @@ module.exports = {
         "No Instagram professional account found. Link it to a Facebook Page you manage first.",
       );
     }
-
-    for (const page of pages) {
-      const account = page.instagram_business_account;
-      const warning = await oauth.subscribePage(page).then(
-        () => null,
-        (error) => `Webhook subscription failed: ${describeApiError(error)}`,
-      );
-      connections.save({
-        channel: "instagram",
-        accountId: account.id,
-        name: account.username ? `@${account.username}` : page.name,
-        credentials: { accessToken: page.access_token },
-        warning,
-      });
-    }
-    return pages.length;
+    return connectOwned(pages, orgId, (page) => ({
+      channel: "instagram",
+      accountId: page.instagram_business_account.id,
+      name: page.instagram_business_account.username
+        ? `@${page.instagram_business_account.username}`
+        : page.name,
+      page,
+    }));
   },
 
   parseEvents: parseMessagingEvents,

@@ -59,7 +59,7 @@ function MessageSimulator() {
       </div>
       <input
         aria-label="Message"
-        placeholder="Riverborn কী কী সার্ভিস দেয়?"
+        placeholder="আপনাদের কী কী প্রোডাক্ট আছে?"
         value={messageText}
         onChange={(e) => setMessageText(e.target.value)}
         autoComplete="off"

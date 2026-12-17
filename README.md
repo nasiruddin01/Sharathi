@@ -18,7 +18,14 @@
 
 ## What this is
 
-**Sharathi** is Riverborn's omnichannel AI inbox. Messages from **Facebook Messenger, Instagram, WhatsApp and X**, plus comments on Riverborn's **LinkedIn** Page posts, arrive through each platform's webhook. The agent answers from Riverborn's own facts, and the team watches every conversation live on one dashboard.
+**Sharathi** is a multi-tenant omnichannel AI inbox built by Riverborn. Any business signs up, creates an organization, connects its own **Facebook, Instagram, WhatsApp, X and LinkedIn** accounts through each platform's login, and adds its company and product details. Its agent answers customers from those details only, and the organization's admin watches every conversation live.
+
+| Role | Can do | Cannot do |
+|---|---|---|
+| Super admin (platform owner) | Create, suspend, activate and delete organizations; add an organization's admin or reset their password | Read any organization's conversations, accounts or agent |
+| Organization admin (one per organization) | Connect and disconnect the organization's accounts, edit its company details and agent behaviour, read its conversations | See or touch any other organization |
+
+One social account belongs to one organization: an account another organization already connected is skipped and reported. Accounts set in `.env` (the WhatsApp number) belong to the default organization, Riverborn, which existing data was moved into.
 
 | Channel | What the agent answers | How it connects |
 |---|---|---|
@@ -35,9 +42,10 @@ LinkedIn has no public API for Page or member inboxes, so Sharathi answers publi
 ## Features
 
 - **One inbox for five platforms**, updated live over an authenticated Socket.IO connection.
-- **Grounded answers.** Riverborn's facts live in `backend/src/knowledge/riverborn.md`; the agent's tone is editable from the dashboard and applies to the next reply.
+- **Grounded answers.** Each organization enters its company and product details in the dashboard; the agent answers only from them. Its tone is editable too, and both apply to the next reply.
 - **Replies in the customer's language**: Bangla, Banglish or English.
-- **Safe by default.** Password-protected dashboard, signature checks on every webhook, platform tokens encrypted at rest (AES-256-GCM), one-time OAuth state with PKCE, deduplicated webhook deliveries.
+- **Organizations are isolated.** Every query, live update and OAuth login is scoped to the signed-in admin's organization.
+- **Safe by default.** Per-user scrypt passwords and signed sessions, signature checks on every webhook, platform tokens encrypted at rest (AES-256-GCM), one-time OAuth state with PKCE, deduplicated webhook deliveries.
 - **Failed deliveries stay visible** in the thread with the platform's error.
 - **Test without side effects.** The dashboard simulator runs the agent for any channel and never contacts the platform.
 - **One-command deploy** to a Google Cloud VM with automatic HTTPS and rollback.
@@ -186,13 +194,13 @@ npm run dev                           # backend on :3001, dashboard on :5173
 npm test -w backend
 ```
 
-Without `ADMIN_PASSWORD` the dashboard is open, which is only allowed outside production.
+On first boot the super admin `admin` (or `SUPER_ADMIN_EMAIL`) is created with `ADMIN_PASSWORD`. Sign in with it to create organizations, or use "Create an organization" on the sign-in page. An existing single-tenant database is upgraded in place: its accounts and chats move into a "Riverborn" organization, which then needs an admin (super admin > Add admin).
 
 ## Connecting each platform
 
 Every channel's webhook and redirect URL is listed under **Dashboard > Channels > Setup details**.
 
-**Facebook and Instagram.** In the Meta app add the Messenger and Instagram use cases, add `https://<host>/facebook-callback` under Facebook Login > Valid OAuth Redirect URIs, then run `npm run setup:meta -w backend -- https://<host> --apply` to point the webhooks at the server. Click Connect in the dashboard. Meta returns every Page the user ever allowed, so set `META_ALLOWED_PAGE_IDS` to the Page IDs the agent should answer on; Disconnect in the dashboard also unsubscribes the Page at Meta. Until Meta approves `pages_messaging` and `instagram_manage_messages` in App Review, only people with a role on the app get replies.
+**Facebook and Instagram.** In the Meta app add the Messenger and Instagram use cases, add `https://<host>/facebook-callback` under Facebook Login > Valid OAuth Redirect URIs, then run `npm run setup:meta -w backend -- https://<host> --apply` to point the webhooks at the server. Each organization's admin clicks Connect and picks Pages in Meta's dialog; they are saved to that organization. Meta returns every Page the person ever allowed this app, so disconnect any that do not belong. Disconnect also unsubscribes the Page at Meta. Until the Riverborn business is verified and Meta approves `pages_messaging`, `pages_show_list`, `pages_manage_metadata`, `instagram_manage_messages` and `business_management` for Advanced Access in App Review, only people with a role on the app get replies, so other businesses can connect but their customers are not answered yet. Approval needs no code change: switch the app to Live.
 
 **WhatsApp.** Add the WhatsApp use case, create a permanent System User token, and set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_BUSINESS_ACCOUNT_ID`. Rerun `setup:meta` to subscribe the business account. WhatsApp only allows free-form replies within 24 hours of the customer's last message, which is always true for an auto-reply.
 
