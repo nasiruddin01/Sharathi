@@ -1,6 +1,6 @@
 import PlatformStatus from './PlatformStatus';
 import MessageSimulator from './MessageSimulator';
-import PromptEditor from './PromptEditor';
+import AgentEditor from './AgentEditor';
 
 function Dashboard() {
   return (
@@ -9,7 +9,7 @@ function Dashboard() {
         <PlatformStatus />
         <div className="flex flex-col gap-6">
           <MessageSimulator />
-          <PromptEditor />
+          <AgentEditor />
         </div>
       </div>
     </main>

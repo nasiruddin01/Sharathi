@@ -1,53 +1,87 @@
 import { useState } from 'react';
+import { api } from '../lib/api';
+import { CHANNELS } from '../lib/channels';
+
+const inputClass =
+  'px-4 py-3 bg-black/20 border border-white/10 rounded-lg text-sm text-frost outline-none focus:border-lime transition-colors';
 
 function MessageSimulator() {
   const [platform, setPlatform] = useState('facebook');
-  const [senderId, setSenderId] = useState('demo_user');
+  const [userId, setUserId] = useState('demo_user');
   const [messageText, setMessageText] = useState('');
+  const [result, setResult] = useState(null);
+  const [loading, setLoading] = useState(false);
 
-  const simulateMessage = async () => {
-    if (!messageText.trim()) return;
-
-    const text = messageText;
-    setMessageText('');
-
-    await fetch('/webhook/incoming', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ platform, senderId, messageText: text }),
-    });
-  };
-
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter') simulateMessage();
+  const submit = async (event) => {
+    event.preventDefault();
+    setLoading(true);
+    setResult(null);
+    try {
+      const data = await api('/api/chat', { method: 'POST', body: { platform, userId, messageText } });
+      setResult({ text: data.reply || 'The agent chose not to reply to this public comment.' });
+      setMessageText('');
+    } catch (err) {
+      setResult({ error: true, text: err.message });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="flex flex-col gap-4 p-6 rounded-2xl border border-border bg-surface-panel backdrop-blur-lg">
-      <h2 className="text-base text-mist/80">Simulate Facebook Webhook Message</h2>
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-4 p-6 rounded-2xl border border-border bg-surface-panel backdrop-blur-lg"
+    >
+      <div>
+        <h2 className="text-base text-frost font-semibold">Test the agent</h2>
+        <p className="text-xs text-mist/60 mt-1">Nothing is sent to the real platform.</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <select
+          aria-label="Channel"
+          value={platform}
+          onChange={(e) => setPlatform(e.target.value)}
+          className={inputClass}
+        >
+          {Object.entries(CHANNELS).map(([id, channel]) => (
+            <option key={id} value={id} className="text-black">
+              {channel.label}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Test customer name"
+          value={userId}
+          onChange={(e) => setUserId(e.target.value)}
+          required
+          className={inputClass}
+        />
+      </div>
       <input
-        type="text"
-        placeholder="Sender ID (e.g. user123)"
-        value={senderId}
-        onChange={(e) => setSenderId(e.target.value)}
-        className="px-4 py-3 bg-black/20 border border-white/10 rounded-lg text-frost outline-none focus:border-lime transition-colors"
-      />
-      <input
-        type="text"
-        placeholder="Type a message to simulate..."
+        aria-label="Message"
+        placeholder="আপনাদের কী কী প্রোডাক্ট আছে?"
         value={messageText}
         onChange={(e) => setMessageText(e.target.value)}
-        onKeyPress={handleKeyPress}
         autoComplete="off"
-        className="px-4 py-3 bg-black/20 border border-white/10 rounded-lg text-frost outline-none focus:border-lime transition-colors"
+        required
+        className={inputClass}
       />
       <button
-        onClick={simulateMessage}
-        className="px-4 py-3 bg-gradient-to-br from-accent to-accent-light text-forest rounded-lg font-semibold hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(212,245,60,0.4)] active:translate-y-0 transition-all"
+        type="submit"
+        disabled={loading}
+        className="px-4 py-3 bg-lime text-forest rounded-lg text-sm font-semibold disabled:opacity-60"
       >
-        Send to Webhook
+        {loading ? 'Waiting for reply...' : 'Send test message'}
       </button>
-    </div>
+      {result && (
+        <p
+          role="status"
+          className={`text-sm leading-relaxed whitespace-pre-wrap ${result.error ? 'text-red-400' : 'text-frost'}`}
+        >
+          {result.text}
+        </p>
+      )}
+    </form>
   );
 }
 

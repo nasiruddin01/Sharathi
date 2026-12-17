@@ -1,45 +1,31 @@
 const express = require("express");
-const router = express.Router();
-const messageStore = require("../services/messageStore");
+const conversations = require("../repositories/conversations");
 
-// List every conversation the agent has, most recently active first.
-// Powers the dashboard's Conversations panel.
+const router = express.Router();
+const room = (req) => `org:${req.org.id}`;
+
 router.get("/", (req, res) => {
-  console.log("[Messages] Listing all conversations");
-  const conversations = messageStore.getAllConversations();
-  res.json({ total: conversations.length, conversations });
+  const list = conversations.list(req.org.id);
+  res.json({ total: list.length, conversations: list });
 });
 
-router.get("/:userId/history", (req, res) => {
-  console.log("[Messages] Getting message history for user", req.params.userId);
-  const userId = req.params.userId;
-  const conversation = messageStore.getConversation(userId);
-  const history = conversation ? conversation.history : [];
-  res.json({
-    userId,
-    platform: conversation ? conversation.platform : null,
-    totalMessages: history.length,
-    history,
-  });
+router.get("/:id/history", (req, res) => {
+  const conversation = conversations.find(Number(req.params.id), req.org.id);
+  if (!conversation) return res.status(404).json({ error: "Conversation not found." });
+  res.json({ ...conversation, history: conversations.messages(conversation.id) });
 });
 
 router.delete("/", (req, res) => {
-  console.log("[Messages] Clearing all message history");
-  messageStore.clearAll();
-  if (req.io) {
-    req.io.emit("clear_all_messages");
-  }
-  res.json({ success: true, message: "All message history cleared" });
+  conversations.removeAll(req.org.id);
+  req.app.get("io")?.to(room(req)).emit("clear_all_messages");
+  res.json({ success: true });
 });
 
-router.delete("/:userId", (req, res) => {
-  const userId = req.params.userId;
-  console.log("[Messages] Clearing message history for user", userId);
-  messageStore.clearHistory(userId);
-  if (req.io) {
-    req.io.emit("clear_user_message", { userId });
-  }
-  res.json({ success: true, userId, message: `History cleared for user ${userId}` });
+router.delete("/:id", (req, res) => {
+  const id = Number(req.params.id);
+  if (!conversations.remove(id, req.org.id)) return res.status(404).json({ error: "Conversation not found." });
+  req.app.get("io")?.to(room(req)).emit("clear_conversation", { id });
+  res.json({ success: true });
 });
 
 module.exports = router;

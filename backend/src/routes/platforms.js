@@ -1,177 +1,69 @@
 const express = require("express");
-const router = express.Router();
-const axios = require("axios");
-const pageStore = require("../services/pageStore");
+const config = require("../config");
+const channels = require("../channels");
+const connections = require("../repositories/connections");
+const organizations = require("../repositories/organizations");
+const oauthState = require("../services/oauthState");
+const channelAccounts = require("../services/channelAccounts");
 
-// Get platform connection status and list of dynamic pages
-router.get("/status", (req, res) => {
-  console.log("Platform status requested");
-  const dynamicPages = pageStore.getAllPages();
-  const redirectUri =
-    process.env.META_REDIRECT_URI ||
-    `${req.protocol}://${req.get("host")}/facebook-callback`;
+const router = express.Router();
+
+router.get("/", (req, res) => {
+  const connected = connections.list(req.org.id);
+  // Accounts set in .env (like the WhatsApp number) belong to the default organization only.
+  const ownsEnvAccounts = req.org.id === organizations.defaultId();
   res.json({
-    platforms: {
-      facebook: !!process.env.PAGE_ACCESS_TOKEN || dynamicPages.length > 0,
-    },
-    connectedPages: dynamicPages,
-    redirectUri: redirectUri,
+    channels: channels.all.map((channel) => ({
+      id: channel.id,
+      label: channel.label,
+      kind: channel.kind,
+      accounts: [
+        ...connected.filter((account) => account.channel === channel.id),
+        ...(ownsEnvAccounts ? channel.staticAccounts?.() || [] : []).map((account) => ({
+          ...account,
+          managedByEnv: true,
+        })),
+      ],
+      canConnect:
+        Boolean(channel.buildAuthUrl || channel.embeddedSignup?.()) && channels.missingToConnect(channel).length === 0,
+      // Settings for Meta's in-page signup popup (public values only).
+      embeddedSignup: channel.embeddedSignup?.() || null,
+      // Server setup is the platform operator's job; organization admins only see whether it is ready.
+      setupNeeded: channels.missingEnv(channel).length > 0,
+      redirectUri: channel.redirectUri?.() || null,
+      webhookUrl: `${config.publicBaseUrl}/webhook/${["x", "linkedin"].includes(channel.id) ? channel.id : "meta"}`,
+    })),
   });
 });
 
-// 1. Initialize Facebook OAuth 2.0 flow
-router.get("/facebook/auth", (req, res) => {
-  const appId = process.env.META_APP_ID;
-  if (!appId) {
-    return res.status(500).send("META_APP_ID is not configured in .env");
+router.get("/:channel/connect", (req, res) => {
+  const channel = channels.get(req.params.channel);
+  if (!channel?.buildAuthUrl) return res.sendStatus(404);
+  if (channels.missingToConnect(channel).length) {
+    return res.status(409).json({ error: `${channel.label} is not set up on this server yet.` });
   }
-
-  const redirectUri =
-    process.env.META_REDIRECT_URI ||
-    `${req.protocol}://${req.get("host")}/facebook-callback`;
-  const scopes = [
-    "pages_show_list",
-    "pages_messaging",
-    "pages_manage_metadata",
-    "pages_read_engagement",
-  ].join(",");
-
-  const authUrl = `https://www.facebook.com/v19.0/dialog/oauth?client_id=${appId}&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${scopes}`;
-  console.log(`[Facebook OAuth] Redirecting to: ${authUrl}`);
-  res.redirect(authUrl);
+  res.redirect(channel.buildAuthUrl(oauthState.begin(channel.id, req.org.id)));
 });
 
-// 2. Handle Facebook OAuth callback logic (GET & POST)
-async function handleFacebookOAuthCallback(req, res, code) {
-  if (!code) {
-    return res.status(400).json({ error: "No authorization code provided." });
+// WhatsApp Embedded Signup: the browser hands over the code from Meta's popup.
+router.post("/:channel/embedded-signup", async (req, res) => {
+  const channel = channels.get(req.params.channel);
+  if (!channel?.connectEmbedded || !channel.embeddedSignup?.()) return res.sendStatus(404);
+  const { code, phoneNumberId } = req.body || {};
+  if (typeof code !== "string" || (phoneNumberId != null && typeof phoneNumberId !== "string")) {
+    return res.status(400).json({ error: "Invalid request." });
   }
-
-  const appId = process.env.META_APP_ID;
-  const appSecret = process.env.META_APP_SECRET;
-  const redirectUri =
-    process.env.META_REDIRECT_URI ||
-    `${req.protocol}://${req.get("host")}/facebook-callback`;
-
-  try {
-    // A. Exchange code for short-lived User Access Token
-    console.log("[Facebook OAuth] Exchanging code for short-lived token...");
-    const tokenResponse = await axios.get(
-      "https://graph.facebook.com/v19.0/oauth/access_token",
-      {
-        params: {
-          client_id: appId,
-          redirect_uri: redirectUri,
-          client_secret: appSecret,
-          code,
-        },
-      },
-    );
-
-    const shortUserToken = tokenResponse.data.access_token;
-
-    // B. Exchange for long-lived User Access Token
-    console.log("[Facebook OAuth] Exchanging for long-lived token...");
-    const longTokenResponse = await axios.get(
-      "https://graph.facebook.com/v19.0/oauth/access_token",
-      {
-        params: {
-          grant_type: "fb_exchange_token",
-          client_id: appId,
-          client_secret: appSecret,
-          fb_exchange_token: shortUserToken,
-        },
-      },
-    );
-
-    const longUserToken = longTokenResponse.data.access_token;
-
-    // C. Get user's managed Facebook pages and their page tokens
-    console.log("[Facebook OAuth] Fetching user pages...");
-    const pagesResponse = await axios.get(
-      "https://graph.facebook.com/v19.0/me/accounts",
-      {
-        params: {
-          access_token: longUserToken,
-        },
-      },
-    );
-
-    const pages = pagesResponse.data.data;
-
-    if (!pages || pages.length === 0) {
-      return res
-        .status(400)
-        .json({ error: "No Facebook pages found for this user." });
-    }
-
-    // D. Save each page to local pageStore and subscribe to webhooks
-    for (const page of pages) {
-      pageStore.savePage(page.id, page.name, page.access_token);
-
-      // Subscribe to app webhooks automatically
-      try {
-        await axios.post(
-          `https://graph.facebook.com/v19.0/${page.id}/subscribed_apps`,
-          null,
-          {
-            params: {
-              subscribed_fields: "messages,messaging_postbacks",
-              access_token: page.access_token,
-            },
-          },
-        );
-        console.log(
-          `[Facebook] Subscribed page ${page.name} (${page.id}) to webhooks.`,
-        );
-      } catch (err) {
-        console.error(
-          `[Facebook] Failed to subscribe page ${page.name}:`,
-          err.response?.data || err.message,
-        );
-      }
-    }
-
-    // Return success JSON
-    res.json({
-      success: true,
-      message: "Facebook pages connected successfully.",
-      count: pages.length,
-    });
-  } catch (error) {
-    console.error(
-      "[Facebook OAuth] Callback error:",
-      error.response?.data || error.message,
-    );
-    res.status(500).json({
-      error:
-        "Authentication failed: " +
-        (error.response?.data?.error?.message || error.message),
-    });
-  }
-}
-
-router.post("/facebook/callback", async (req, res) => {
-  const code = req.body?.code || req.query?.code;
-  console.log("Callback code:", code);
-  await handleFacebookOAuthCallback(req, res, code);
+  res.json(await channel.connectEmbedded({ code, orgId: req.org.id, phoneNumberId }));
 });
 
-// 3. Get all dynamically connected Facebook Pages
-router.get("/facebook/pages", (req, res) => {
-  const pages = pageStore.getAllPages();
-  res.json({ pages });
-});
-
-// 4. Remove a connected page
-router.delete("/facebook/pages/:pageId", (req, res) => {
-  const { pageId } = req.params;
-  const deleted = pageStore.deletePage(pageId);
-  if (deleted) {
-    res.json({ success: true, message: "Page removed successfully." });
-  } else {
-    res.status(404).json({ error: "Page not found." });
+router.delete("/:channel/accounts/:accountId", async (req, res) => {
+  const connection = connections.find(req.params.channel, req.params.accountId);
+  // Another organization's account looks exactly like a missing one.
+  if (!connection || connection.orgId !== req.org.id) {
+    return res.status(404).json({ error: "Account not found." });
   }
+  const warning = await channelAccounts.disconnect(connection);
+  res.json({ success: true, warning });
 });
 
 module.exports = router;

@@ -1,39 +1,21 @@
 const express = require("express");
+const inbox = require("../services/inbox");
+
 const router = express.Router();
-const aiAgent = require("../services/aiAgent");
 
+/** Talks to the organization's agent without sending anything to a real platform. */
 router.post("/", async (req, res) => {
-  console.log("[Chat] Sending message to AI agent", req.body);
-  const { userId, messageText } = req.body;
-
-  if (!userId || !messageText) {
-    return res
-      .status(400)
-      .json({ error: "userId and messageText are required" });
+  const { userId, messageText, platform = "direct" } = req.body || {};
+  if (typeof userId !== "string" || typeof messageText !== "string" || !userId.trim() || !messageText.trim()) {
+    return res.status(400).json({ error: "userId and messageText are required." });
   }
-
-  if (req.io) {
-    req.io.emit("new_message", {
-      platform: "direct",
-      senderId: userId,
-      text: messageText,
-      role: "user",
-    });
-  }
-
-  const aiReply = await aiAgent.generateResponse(userId, messageText, "direct");
-  console.log("[Chat] AI Agent response:", aiReply);
-
-  if (req.io) {
-    req.io.emit("new_message", {
-      platform: "direct",
-      senderId: userId,
-      text: aiReply,
-      role: "assistant",
-    });
-  }
-
-  res.json({ reply: aiReply, userId });
+  const reply = await inbox.simulate({
+    org: req.org,
+    channelId: platform,
+    contactId: userId.trim(),
+    text: messageText,
+  });
+  res.json({ reply, userId });
 });
 
 module.exports = router;

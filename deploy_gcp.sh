@@ -1,129 +1,99 @@
-#!/bin/bash
-
+#!/usr/bin/env bash
 # ==============================================================================
-# Google Cloud Platform Deployment Script
-# This script deploys the application to a Google Cloud VM.
-# It handles creating a static IP, provisioning the VM, and deploying code.
-# Run this script to deploy initially, and re-run it anytime you have changes.
+# Deploys Sharathi to one Google Cloud VM with automatic HTTPS.
+# The first run creates a static IP and VM; later runs ship a new release.
+#
+#   ./deploy_gcp.sh
+#   DOMAIN=inbox.example.com ./deploy_gcp.sh   # point the domain at the IP first
+#
+# Optional: PROJECT_ID, REGION, ZONE, MACHINE_TYPE, INSTANCE_NAME
 # ==============================================================================
+set -euo pipefail
+cd "$(dirname "$0")"
 
-# Configuration Variables
-PROJECT_ID=$(gcloud config get-value project)
-REGION="asia-south1" # Mumbai server (Use "asia-southeast1" for Singapore)
-ZONE="${REGION}-a"
-MACHINE_TYPE="e2-micro" # Smallest and cheapest instance available
-INSTANCE_NAME="social-chat-agent"
-IP_NAME="social-chat-agent-ip"
+PROJECT_ID="${PROJECT_ID:-$(gcloud config get-value project 2>/dev/null)}"
+REGION="${REGION:-asia-south1}" # Mumbai. Use asia-southeast1 for Singapore.
+ZONE="${ZONE:-${REGION}-a}"
+MACHINE_TYPE="${MACHINE_TYPE:-e2-micro}"
+INSTANCE_NAME="${INSTANCE_NAME:-social-chat-agent}"
+IP_NAME="${INSTANCE_NAME}-ip"
 
-# Ensure gcloud is configured
 if [ -z "$PROJECT_ID" ]; then
-    echo "Error: No Google Cloud project configured."
-    echo "Please run: gcloud config set project YOUR_PROJECT_ID"
-    exit 1
+  echo "No Google Cloud project. Run: gcloud config set project YOUR_PROJECT_ID" >&2
+  exit 1
 fi
+gc() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
+echo "Deploying to project $PROJECT_ID, zone $ZONE ($MACHINE_TYPE)"
 
-echo "Starting deployment for project: $PROJECT_ID..."
-echo "Target Region: $REGION ($MACHINE_TYPE)"
+echo "==> Testing and building"
+npm run setup:env --workspace backend --silent
+npm test --workspace backend --silent >/dev/null || { echo "Tests failed. Run: npm test" >&2; exit 1; }
+npm run build --silent
 
-# 1. Create Static IP (if it doesn't exist)
-STATIC_IP=$(gcloud compute addresses describe $IP_NAME --region $REGION --format="value(address)" 2>/dev/null)
+echo "==> Preparing infrastructure"
+ip_address() { gc compute addresses describe "$IP_NAME" --region "$REGION" --format="value(address)" 2>/dev/null; }
+STATIC_IP="$(ip_address || true)"
 if [ -z "$STATIC_IP" ]; then
-    echo "Creating static IP: $IP_NAME..."
-    gcloud compute addresses create $IP_NAME --region $REGION
-    STATIC_IP=$(gcloud compute addresses describe $IP_NAME --region $REGION --format="value(address)")
+  gc compute addresses create "$IP_NAME" --region "$REGION"
+  STATIC_IP="$(ip_address)"
 fi
-echo "Static IP Address: $STATIC_IP"
 
-# 2. Create VM Instance (if it doesn't exist)
-VM_EXISTS=$(gcloud compute instances describe $INSTANCE_NAME --zone $ZONE --format="value(name)" 2>/dev/null)
-if [ -z "$VM_EXISTS" ]; then
-    echo "Creating VM instance: $INSTANCE_NAME ($MACHINE_TYPE)..."
-    gcloud compute instances create $INSTANCE_NAME \
-        --zone=$ZONE \
-        --machine-type=$MACHINE_TYPE \
-        --image-family=debian-11 \
-        --image-project=debian-cloud \
-        --address=$STATIC_IP \
-        --tags=http-server,https-server \
-        --metadata startup-script='#!/bin/bash
-            # Update and install dependencies
-            curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-            apt-get install -y nodejs nginx
+# sslip.io resolves 1-2-3-4.sslip.io to 1.2.3.4, which is enough for a real HTTPS certificate.
+DOMAIN="${DOMAIN:-${STATIC_IP//./-}.sslip.io}"
 
-            # Install PM2 globally
-            npm install -g pm2
+if ! gc compute instances describe "$INSTANCE_NAME" --zone "$ZONE" >/dev/null 2>&1; then
+  gc compute instances create "$INSTANCE_NAME" \
+    --zone "$ZONE" \
+    --machine-type "$MACHINE_TYPE" \
+    --image-family debian-12 \
+    --image-project debian-cloud \
+    --boot-disk-size 10GB \
+    --address "$STATIC_IP" \
+    --tags http-server,https-server \
+    --no-service-account \
+    --no-scopes
+fi
 
-            # Configure Nginx reverse proxy to forward port 80 to 3000
-            cat <<EOF > /etc/nginx/sites-available/default
-server {
-    listen 80 default_server;
-    listen [::]:80 default_server;
-    server_name _;
-
-    location / {
-        proxy_pass http://localhost:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host \$host;
-        proxy_cache_bypass \$http_upgrade;
-    }
+ensure_firewall() { # name, port, tag
+  gc compute firewall-rules describe "$1" >/dev/null 2>&1 ||
+    gc compute firewall-rules create "$1" --allow "tcp:$2" --target-tags "$3"
 }
-EOF
-            systemctl restart nginx
-        '
-    
-    # Check and create firewall rule if it doesn't exist
-    FW_EXISTS=$(gcloud compute firewall-rules describe allow-http-https --format="value(name)" 2>/dev/null)
-    if [ -z "$FW_EXISTS" ]; then
-        echo "Creating firewall rules for HTTP/HTTPS..."
-        gcloud compute firewall-rules create allow-http-https \
-            --allow tcp:80,tcp:443 \
-            --target-tags http-server,https-server
-    fi
+ensure_firewall default-allow-http 80 http-server
+ensure_firewall default-allow-https 443 https-server
 
-    echo "Waiting 60 seconds for VM initialization and startup script to complete..."
-    sleep 60
-fi
+echo "==> Waiting for SSH"
+for attempt in $(seq 1 20); do
+  gc compute ssh "$INSTANCE_NAME" --zone "$ZONE" --command true >/dev/null 2>&1 && break
+  [ "$attempt" = 20 ] && { echo "SSH is not reachable." >&2; exit 1; }
+  sleep 5
+done
 
-# 3. Archive project files
-echo "Archiving project files..."
-TAR_FILE="deploy.tar.gz"
-# Exclude unnecessary files and directories to speed up the transfer
-tar -czf $TAR_FILE --exclude="node_modules" --exclude=".git" --exclude="frontend" --exclude="$TAR_FILE" .
+echo "==> Uploading release"
+STAGING="$(mktemp -d)"
+trap 'rm -rf "$STAGING"' EXIT
+# The archive never contains backend/.env; settings travel separately.
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$STAGING/release.tar.gz" \
+  package.json package-lock.json deploy \
+  backend/package.json backend/src backend/scripts \
+  frontend/package.json frontend/dist
+install -m 600 backend/.env "$STAGING/app.env"
 
-# 4. Copy to VM
-echo "Copying archive to VM..."
-gcloud compute scp $TAR_FILE $INSTANCE_NAME:~/ --zone=$ZONE
+REMOTE="$(gc compute ssh "$INSTANCE_NAME" --zone "$ZONE" --command 'mktemp -d' | tr -d '\r')"
+gc compute scp "$STAGING/release.tar.gz" "$STAGING/app.env" deploy/server-setup.sh \
+  "$INSTANCE_NAME:$REMOTE/" --zone "$ZONE"
 
-# 5. Deploy on VM
-echo "Extracting, building, and restarting application on VM..."
-gcloud compute ssh $INSTANCE_NAME --zone=$ZONE --command="
-    # Ensure directory exists
-    mkdir -p ~/social-chat-agent
-    
-    # Extract files
-    tar -xzf $TAR_FILE -C ~/social-chat-agent
-    cd ~/social-chat-agent
-    
-    # Install dependencies for backend
-    echo 'Installing backend dependencies...'
-    cd backend
-    npm install
-    cd ..
-    
-    # Restart backend using PM2
-    echo 'Restarting backend with PM2...'
-    pm2 delete social-chat-agent 2>/dev/null || true
-    PORT=3000 pm2 start backend/src/index.js --name social-chat-agent
-    pm2 save
-"
+echo "==> Activating release"
+gc compute ssh "$INSTANCE_NAME" --zone "$ZONE" --command \
+  "sudo bash $REMOTE/server-setup.sh '$DOMAIN' $REMOTE/release.tar.gz $REMOTE/app.env && rm -rf $REMOTE"
 
-# Clean up local archive
-rm $TAR_FILE
-
-echo "======================================================"
-echo "Deployment Successful!"
-echo "Your application is running at: http://$STATIC_IP"
-echo "To view logs, ssh into the VM and run: pm2 logs"
-echo "======================================================"
+echo "==> Checking https://$DOMAIN"
+for _ in $(seq 1 30); do
+  if curl -fsS "https://$DOMAIN/healthz" >/dev/null 2>&1; then
+    echo "Live: https://$DOMAIN"
+    echo "Super admin: sign in as SUPER_ADMIN_EMAIL (default admin) with ADMIN_PASSWORD from backend/.env"
+    exit 0
+  fi
+  sleep 4
+done
+echo "The app is running, but https://$DOMAIN is not reachable yet. Check DNS and: journalctl -u caddy" >&2
+exit 1
