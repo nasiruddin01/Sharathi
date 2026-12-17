@@ -119,6 +119,18 @@ test("WhatsApp text messages are answered, other numbers and statuses are not", 
   assert.equal(list()[0].contactName, "Rahim");
 });
 
+test("a WhatsApp number an organization connected is answered for that organization", async () => {
+  const other = organizations.create("Other Co");
+  connections.save({ orgId: other.id, channel: "whatsapp", accountId: "321", name: "Other", credentials: { accessToken: "OTHER" } });
+  await postMeta({
+    object: "whatsapp_business_account",
+    entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "321" }, messages: [{ id: "wamid.9", from: "8801900000000", type: "text", text: { body: "Hi" } }] } }] }],
+  });
+  await waitFor(() => sent.some((message) => message.accountId === "321"));
+  assert.equal(conversations.list(other.id).length, 1);
+  assert.equal(list().some((conversation) => conversation.accountId === "321"), false);
+});
+
 test("LinkedIn comments are answered, our own and likes are not", async () => {
   // Reference vector from LinkedIn's webhook documentation format.
   const code = "890e4665-4dfe-4ab1-b689-ed553bceeed0";

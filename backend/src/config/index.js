@@ -39,6 +39,8 @@ const config = {
     verifyToken: env.META_VERIFY_TOKEN || "",
     redirectUri: env.META_REDIRECT_URI || "",
     pageAccessToken: env.PAGE_ACCESS_TOKEN || "",
+    // Facebook Login for Business configuration used by WhatsApp Embedded Signup.
+    whatsappConfigId: env.META_WHATSAPP_CONFIG_ID || "",
   },
 
   whatsapp: {

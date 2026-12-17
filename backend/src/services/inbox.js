@@ -27,7 +27,10 @@ class InboxService {
   ownerOf(channel, accountId) {
     const connection = connections.find(channel.id, accountId);
     if (connection) return organizations.find(connection.orgId);
-    if (channel.staticAccounts?.().length) return organizations.find(organizations.defaultId());
+    const isEnvAccount = (channel.staticAccounts?.() || []).some(
+      (account) => account.accountId === accountId || account.accountId === "env",
+    );
+    if (isEnvAccount) return organizations.find(organizations.defaultId());
     return null;
   }
 

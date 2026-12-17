@@ -5,6 +5,8 @@
  *   send({ accountId, contactId, text, context })
  * and, when accounts are connected through OAuth:
  *   redirectUri(), buildAuthUrl({ state, codeVerifier }), handleCallback({ code, codeVerifier })
+ * or, for Meta's in-page signup popup (WhatsApp):
+ *   embeddedSignup() -> public popup settings, connectEmbedded({ code, orgId, phoneNumberId })
  */
 const channels = [
   require("./facebook"),

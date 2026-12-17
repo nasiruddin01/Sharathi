@@ -203,6 +203,77 @@ test("a failed unsubscribe still removes the Page and says so", async () => {
   unsubscribe.mock.restore();
 });
 
+test("an organization connects its own WhatsApp number through Embedded Signup", async () => {
+  const platforms = await (await get("/api/platforms", acmeCookie)).json();
+  const whatsapp = platforms.channels.find((channel) => channel.id === "whatsapp");
+  assert.deepEqual(whatsapp.embeddedSignup, { appId: "1", configId: "cfg-1", graphVersion: "v27.0" });
+  assert.equal(whatsapp.canConnect, true);
+
+  const getCalls = mock.method(graph, "get", async (path) => {
+    if (path === "/oauth/access_token") return { access_token: "BIZ-TOKEN" };
+    if (path === "/debug_token") {
+      return {
+        data: {
+          is_valid: true,
+          app_id: "1",
+          expires_at: Date.UTC(2027, 1, 15) / 1000,
+          granular_scopes: [{ scope: "whatsapp_business_management", target_ids: ["waba-1"] }],
+        },
+      };
+    }
+    if (path === "/waba-1/phone_numbers") {
+      return {
+        data: [
+          { id: "pn-1", display_phone_number: "+880 1711-000000", verified_name: "Acme", platform_type: "NOT_APPLICABLE" },
+          { id: "pn-2", display_phone_number: "+880 1811-000000", verified_name: "Acme", platform_type: "CLOUD_API" },
+        ],
+      };
+    }
+    throw new Error(`unexpected GET ${path}`);
+  });
+  const postCalls = mock.method(graph, "post", async () => ({ success: true }));
+
+  // A code without a string is refused before Meta is called.
+  assert.equal((await send("POST", "/api/platforms/whatsapp/embedded-signup", acmeCookie, { code: 5 })).status, 400);
+
+  const response = await send("POST", "/api/platforms/whatsapp/embedded-signup", acmeCookie, {
+    code: "meta-code",
+    phoneNumberId: "pn-1",
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { connected: 1, taken: [] });
+
+  const saved = connections.find("whatsapp", "pn-1");
+  assert.equal(saved.orgId, acmeId);
+  assert.equal(saved.credentials.accessToken, "BIZ-TOKEN");
+  assert.equal(saved.credentials.wabaId, "waba-1");
+  assert.match(saved.credentials.pin, /^\d{6}$/);
+  assert.match(saved.warning, /Access ends 2027-02-15/);
+  assert.equal(connections.find("whatsapp", "pn-2"), null, "only the number set up in the popup");
+  const posted = postCalls.mock.calls.map((call) => call.arguments[0]);
+  assert.deepEqual(posted, ["/waba-1/subscribed_apps", "/pn-1/register"]);
+
+  // Riverborn cannot take Acme's number.
+  const stolen = await send("POST", "/api/platforms/whatsapp/embedded-signup", riverbornCookie, {
+    code: "meta-code",
+    phoneNumberId: "pn-1",
+  });
+  assert.equal(stolen.status, 409);
+  assert.equal(connections.find("whatsapp", "pn-1").orgId, acmeId);
+
+  getCalls.mock.restore();
+  postCalls.mock.restore();
+});
+
+test("a WhatsApp login Meta does not confirm for this app is refused", async () => {
+  const getCalls = mock.method(graph, "get", async (path) =>
+    path === "/oauth/access_token" ? { access_token: "T" } : { data: { is_valid: true, app_id: "someone-else" } },
+  );
+  const response = await send("POST", "/api/platforms/whatsapp/embedded-signup", acmeCookie, { code: "x" });
+  assert.equal(response.status, 400);
+  getCalls.mock.restore();
+});
+
 test("a suspended organization's admin is locked out until reactivated", async () => {
   assert.equal((await send("PATCH", `/api/admin/orgs/${acmeId}`, superCookie, { status: "suspended" })).status, 200);
   assert.equal((await get("/api/platforms", acmeCookie)).status, 403);
@@ -247,7 +318,12 @@ test("deleting an organization disconnects its accounts and removes its data", a
   assert.equal((await send("DELETE", `/api/admin/orgs/${riverbornId}`, superCookie)).status, 409, "default org is kept");
   const res = await send("DELETE", `/api/admin/orgs/${acmeId}`, superCookie);
   assert.equal(res.status, 200);
-  assert.deepEqual(unsubscribe.mock.calls[0].arguments, ["/2/subscribed_apps", "ACME2"]);
+  const unsubscribed = unsubscribe.mock.calls.map((call) => call.arguments);
+  assert.deepEqual(unsubscribed, [
+    ["/2/subscribed_apps", "ACME2"],
+    ["/waba-1/subscribed_apps", "BIZ-TOKEN"],
+  ]);
+  assert.equal(connections.find("whatsapp", "pn-1"), null);
   assert.equal(connections.find("facebook", "2"), null);
   assert.equal(organizations.find(acmeId), null);
   assert.equal((await get("/api/platforms", acmeCookie)).status, 401, "its admin is gone");
