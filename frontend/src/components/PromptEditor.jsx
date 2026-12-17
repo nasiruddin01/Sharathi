@@ -1,58 +1,58 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '../lib/api';
 
 function PromptEditor() {
-  const [prompt, setPrompt] = useState(
-    `You are an expert, highly engaging, and concise customer support agent managing our brand's social media inbox on Facebook.
-
-INSTRUCTIONS:
-1. Very Short Responses: Always reply in 1-3 sentences maximum. Social media users prefer ultra-short, punchy responses.
-2. NO Markdown: Never use bolding (**text**), bulleted lists, headers, or any markdown structure. The native chat apps do not render them well.
-3. Empathy & Tone: Be extremely polite, warm, and helpful. Use 1 or 2 emojis per message max to keep the tone friendly but professional.
-4. Escalate gracefully: If a customer is angry or asks something you don't confidently know, apologize and tell them a human representative will follow up shortly. Do NOT guess facts about the business unless explicitly provided in context.
-
-Your singular goal is to provide a premium, delightful chat experience that represents our brand perfectly.`,
-  );
+  const [prompt, setPrompt] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState(null);
 
-  const updatePrompt = async () => {
-    try {
-      const res = await fetch('/api/settings/prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPrompt: prompt }),
-      });
-      const data = await res.json();
-      setStatus(data.success ? 'success' : 'error');
-    } catch {
-      setStatus('error');
-    }
+  useEffect(() => {
+    api('/api/settings/prompt')
+      .then((data) => {
+        setPrompt(data.prompt);
+        setLoaded(true);
+      })
+      .catch((err) => setStatus({ error: true, text: err.message }));
+  }, []);
 
-    setTimeout(() => setStatus(null), 3000);
+  const save = async () => {
+    try {
+      await api('/api/settings/prompt', { method: 'POST', body: { newPrompt: prompt } });
+      setStatus({ text: 'Saved. The next reply uses it.' });
+    } catch (err) {
+      setStatus({ error: true, text: err.message });
+    }
   };
 
   return (
-    <div className="flex-1 flex flex-col gap-4 p-6 rounded-2xl border border-border bg-surface-panel backdrop-blur-lg">
-      <h2 className="text-base text-mist/80">Agent Prompt</h2>
-      <p className="text-[13px] text-mist/60 leading-relaxed">
-        Update the AI's core behavior on the fly. Applies to next generation
-        cycle.
-      </p>
+    <div className="flex flex-col gap-4 p-6 rounded-2xl border border-border bg-surface-panel backdrop-blur-lg">
+      <div>
+        <h2 className="text-base text-frost font-semibold">Agent behaviour</h2>
+        <p className="text-xs text-mist/60 mt-1 leading-relaxed">
+          How the agent talks. Riverborn facts live in backend/src/knowledge/riverborn.md.
+        </p>
+      </div>
       <textarea
+        aria-label="Agent behaviour"
         value={prompt}
-        onChange={(e) => setPrompt(e.target.value)}
-        className="w-full h-[120px] px-4 py-3 bg-black/20 border border-white/10 rounded-lg text-frost text-[13px] resize-none outline-none focus:border-lime transition-colors"
+        disabled={!loaded}
+        onChange={(e) => {
+          setPrompt(e.target.value);
+          setStatus(null);
+        }}
+        className="w-full h-[240px] px-4 py-3 bg-black/20 border border-white/10 rounded-lg text-frost text-[13px] leading-relaxed resize-y outline-none focus:border-lime transition-colors"
       />
       <button
-        onClick={updatePrompt}
-        className="px-4 py-3 bg-gradient-to-br from-accent to-accent-light text-forest rounded-lg font-semibold hover:-translate-y-0.5 hover:shadow-[0_6px_20px_rgba(212,245,60,0.4)] active:translate-y-0 transition-all"
+        onClick={save}
+        disabled={!loaded || !prompt.trim()}
+        className="px-4 py-3 bg-lime text-forest rounded-lg text-sm font-semibold disabled:opacity-60"
       >
-        Update Prompt
+        Save behaviour
       </button>
-      {status === 'success' && (
-        <p className="text-emerald-500 text-xs">Prompt updated. Restart server to apply.</p>
-      )}
-      {status === 'error' && (
-        <p className="text-red-500 text-xs">Failed to update prompt.</p>
+      {status && (
+        <p role="status" className={`text-xs ${status.error ? 'text-red-400' : 'text-emerald-400'}`}>
+          {status.text}
+        </p>
       )}
     </div>
   );

@@ -1,26 +1,18 @@
 const express = require("express");
+const promptService = require("../services/prompt");
+
 const router = express.Router();
-const fs = require("fs");
-const path = require("path");
+const MAX_PROMPT_LENGTH = 20_000;
+
+router.get("/prompt", (req, res) => res.json({ prompt: promptService.getPrompt() }));
 
 router.post("/prompt", (req, res) => {
-  const { newPrompt } = req.body;
-
-  if (!newPrompt) {
-    return res.status(400).json({ error: "newPrompt field is required" });
+  const newPrompt = req.body?.newPrompt;
+  if (typeof newPrompt !== "string" || !newPrompt.trim() || newPrompt.length > MAX_PROMPT_LENGTH) {
+    return res.status(400).json({ error: `newPrompt must be 1-${MAX_PROMPT_LENGTH} characters.` });
   }
-
-  const promptFilePath = path.join(__dirname, "../prompts/systemPrompt.js");
-  const fileContent = `module.exports = {
-  systemPrompt: \`${newPrompt.replace(/`/g, "\\`")}\`
-};`;
-
-  fs.writeFileSync(promptFilePath, fileContent, "utf-8");
-
-  res.json({
-    success: true,
-    message: "Prompt updated successfully. Restart server to apply.",
-  });
+  promptService.setPrompt(newPrompt.trim());
+  res.json({ success: true });
 });
 
 module.exports = router;

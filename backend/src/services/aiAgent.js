@@ -1,52 +1,43 @@
 const OpenAI = require("openai");
-const { systemPrompt } = require("../prompts/systemPrompt");
-const messageStore = require("./messageStore");
+const config = require("../config");
+const conversations = require("../repositories/conversations");
+const promptService = require("./prompt");
+const log = require("../lib/logger")("ai-agent");
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
+const NO_REPLY = "[NO_REPLY]";
+const FALLBACK_REPLY =
+  "Sorry, I can't answer right now. Our team will get back to you shortly. You can also write to hello@riverborn.com.";
 
-async function generateResponse(userId, userMessage, platform = "direct") {
-  messageStore.addMessage(userId, "user", userMessage, platform);
-  const messages = messageStore.getHistory(userId);
+let client;
+const openai = () => (client ??= new OpenAI({ apiKey: config.ai.apiKey, timeout: 30_000, maxRetries: 2 }));
+
+/** Returns the reply text, or null when a public comment should be left unanswered. */
+async function generateReply(conversation, channel) {
+  const isPublic = channel.kind === "comment";
+  const history = conversations
+    .messages(conversation.id, config.ai.historyLimit)
+    .filter((message) => message.status !== "failed")
+    .map(({ role, content }) => ({ role, content }));
 
   try {
-    const payload = {
-      model: "gpt-4o",
-      messages: [{ role: "system", content: systemPrompt }, ...messages],
-      max_tokens: 200,
-      temperature: 0.7,
-    };
-
-    const startTime = Date.now();
-    const response = await openai.chat.completions.create(payload);
-    const duration = Date.now() - startTime;
-
-    console.log(`[AI Agent] OpenAI API success in ${duration}ms!`);
-    const aiText = response.choices[0].message.content;
-    console.log(`[AI Agent] Generated response: "${aiText}"`);
-
-    messageStore.addMessage(userId, "assistant", aiText, platform);
-    console.log(`[AI Agent] === Finished generateResponse successfully ===`);
-    return aiText;
+    const startedAt = Date.now();
+    const response = await openai().chat.completions.create({
+      model: config.ai.model,
+      max_tokens: config.ai.maxTokens,
+      temperature: 0.4,
+      messages: [
+        { role: "system", content: promptService.buildSystemPrompt(channel, NO_REPLY) },
+        ...history,
+      ],
+    });
+    const reply = response.choices[0]?.message?.content?.trim();
+    if (!reply) throw new Error("The model returned an empty reply.");
+    log.info("Reply generated", { channel: channel.id, ms: Date.now() - startedAt });
+    return isPublic && reply.includes(NO_REPLY) ? null : reply;
   } catch (error) {
-    if (error.status) {
-      console.error("[AI Agent] HTTP Status Code:", error.status);
-    }
-    if (error.response?.data) {
-      console.error(
-        "[AI Agent] Error Response Data:",
-        JSON.stringify(error.response.data, null, 2),
-      );
-    } else {
-      console.error("[AI Agent] Error Stack Trace:", error.stack);
-    }
-    console.log(`[AI Agent] Error Object:`, JSON.stringify(error, null, 2));
-    console.error(`[AI Agent] === End of Error Details ===${error}`);
-    return "I'm having a little trouble thinking right now. A human agent will take over shortly! 🛠️";
+    log.error("Reply generation failed", { channel: channel.id, status: error.status, reason: error.message });
+    return isPublic ? null : FALLBACK_REPLY;
   }
 }
 
-module.exports = {
-  generateResponse,
-};
+module.exports = { generateReply };

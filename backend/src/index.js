@@ -1,75 +1,38 @@
-require("dotenv").config({
-  path: require("path").resolve(__dirname, "../.env"),
-});
-const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
-const cors = require("cors");
-const bodyParser = require("body-parser");
-const path = require("path");
+const config = require("./config");
 
-const webhookRoutes = require("./routes/webhooks");
-const messageRoutes = require("./routes/messages");
-const platformRoutes = require("./routes/platforms");
-const settingsRoutes = require("./routes/settings");
-const chatRoutes = require("./routes/chat");
+config.assertProductionConfig();
 
-const app = express();
+const { createApp } = require("./app");
+const { isAuthenticated } = require("./middleware/auth");
+const conversations = require("./repositories/conversations");
+const inbox = require("./services/inbox");
+const db = require("./db");
+const log = require("./lib/logger")("server");
+
+const app = createApp();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: "*" } });
-
-app.use(cors());
-app.use(bodyParser.json());
-
-// Request logger middleware
-app.use((req, res, next) => {
-  console.log(`\n--- [HTTP Request] ${req.method} ${req.path} ---`);
-  if (Object.keys(req.query).length > 0) {
-    console.log(`[HTTP] Query Params:`, JSON.stringify(req.query, null, 2));
-  }
-  if (req.method === "POST" || req.method === "PUT" || req.method === "PATCH") {
-    console.log(`[HTTP] Request Body:`, JSON.stringify(req.body, null, 2));
-  }
-  next();
+const io = new Server(server, {
+  // Same-origin only, and only for signed-in dashboards.
+  allowRequest: (req, done) => done(null, isAuthenticated(req)),
 });
 
-// Serve React build in production
-const clientBuild = path.join(__dirname, "../../frontend/dist");
-app.use(express.static(clientBuild));
+app.set("io", io);
+inbox.attach(io);
 
-app.use((req, res, next) => {
-  req.io = io;
-  next();
-});
+conversations.pruneEvents();
+setInterval(conversations.pruneEvents, 24 * 60 * 60 * 1000).unref();
 
-app.use("/webhook", webhookRoutes);
-app.use("/api/messages", messageRoutes);
-app.use("/api/platforms", platformRoutes);
-app.use("/api/settings", settingsRoutes);
-app.use("/api/chat", chatRoutes);
+server.listen(config.port, config.host, () => log.info(`Listening on http://${config.host}:${config.port}`));
 
-// SPA fallback - serve index.html for any non-API route (Express 5 syntax)
-app.get("/{*path}", (req, res) => {
-  if (
-    !req.path.startsWith("/api") &&
-    !req.path.startsWith("/webhook") &&
-    !req.path.startsWith("/socket.io")
-  ) {
-    res.sendFile(path.join(clientBuild, "index.html"));
-  }
-});
-
-io.on("connection", (socket) => {
-  console.log("[Socket.IO] Frontend dashboard connected:", socket.id);
-
-  socket.on("disconnect", () => {
-    console.log("[Socket.IO] Dashboard disconnected:", socket.id);
+function shutdown() {
+  log.info("Shutting down");
+  io.close(() => {
+    db.close();
+    process.exit(0);
   });
-});
-
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(
-    `🚀 Social Chat Agent Server running on http://localhost:${PORT}`,
-  );
-});
+  setTimeout(() => process.exit(1), 10_000).unref();
+}
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

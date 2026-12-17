@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sharathi",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["ADMIN_PASSWORD=local-preview-only", "DB_IN_MEMORY=true", "PORT=3001", "node", "backend/src/index.js"],
+      "port": 3001
+    }
+  ]
+}

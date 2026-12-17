@@ -3,3 +3,7 @@ dist/
 .env
 *.log
 .DS_Store
+
+# Runtime data: SQLite database with conversations and encrypted tokens
+backend/data/
+*.tar.gz

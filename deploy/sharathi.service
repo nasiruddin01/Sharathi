@@ -1,0 +1,25 @@
+[Unit]
+Description=Sharathi omnichannel inbox
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=sharathi
+Group=sharathi
+WorkingDirectory=/opt/sharathi/current
+# Later files win: app settings, then X Chat keys, then deployment values.
+EnvironmentFile=/etc/sharathi/app.env
+EnvironmentFile=-/etc/sharathi/x-chat.env
+EnvironmentFile=/etc/sharathi/deploy.env
+ExecStart=/usr/bin/node backend/src/index.js
+Restart=always
+RestartSec=3
+StateDirectory=sharathi
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
