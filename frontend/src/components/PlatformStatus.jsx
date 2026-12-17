@@ -110,9 +110,10 @@ function PlatformStatus() {
   const disconnect = async (channel, account) => {
     if (!window.confirm(`Disconnect ${account.name}? The agent will stop answering there.`)) return;
     try {
-      await api(`/api/platforms/${channel.id}/accounts/${encodeURIComponent(account.accountId)}`, {
+      const result = await api(`/api/platforms/${channel.id}/accounts/${encodeURIComponent(account.accountId)}`, {
         method: 'DELETE',
       });
+      if (result?.warning) setError(result.warning);
       load();
     } catch (err) {
       setError(err.message);

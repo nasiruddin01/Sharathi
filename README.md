@@ -192,7 +192,7 @@ Without `ADMIN_PASSWORD` the dashboard is open, which is only allowed outside pr
 
 Every channel's webhook and redirect URL is listed under **Dashboard > Channels > Setup details**.
 
-**Facebook and Instagram.** In the Meta app add the Messenger and Instagram use cases, add `https://<host>/facebook-callback` under Facebook Login > Valid OAuth Redirect URIs, then run `npm run setup:meta -w backend -- https://<host> --apply` to point the webhooks at the server. Click Connect in the dashboard. Until Meta approves `pages_messaging` and `instagram_manage_messages` in App Review, only people with a role on the app get replies.
+**Facebook and Instagram.** In the Meta app add the Messenger and Instagram use cases, add `https://<host>/facebook-callback` under Facebook Login > Valid OAuth Redirect URIs, then run `npm run setup:meta -w backend -- https://<host> --apply` to point the webhooks at the server. Click Connect in the dashboard. Meta returns every Page the user ever allowed, so set `META_ALLOWED_PAGE_IDS` to the Page IDs the agent should answer on; Disconnect in the dashboard also unsubscribes the Page at Meta. Until Meta approves `pages_messaging` and `instagram_manage_messages` in App Review, only people with a role on the app get replies.
 
 **WhatsApp.** Add the WhatsApp use case, create a permanent System User token, and set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_BUSINESS_ACCOUNT_ID`. Rerun `setup:meta` to subscribe the business account. WhatsApp only allows free-form replies within 24 hours of the customer's last message, which is always true for an auto-reply.
 

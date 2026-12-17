@@ -3,6 +3,8 @@ const config = require("../config");
 const channels = require("../channels");
 const connections = require("../repositories/connections");
 const oauthState = require("../services/oauthState");
+const { describeApiError } = require("../lib/errors");
+const log = require("../lib/logger")("platforms");
 
 const router = express.Router();
 
@@ -33,10 +35,21 @@ router.get("/:channel/connect", (req, res) => {
   res.redirect(channel.buildAuthUrl(oauthState.begin(channel.id)));
 });
 
-router.delete("/:channel/accounts/:accountId", (req, res) => {
-  const removed = connections.remove(req.params.channel, req.params.accountId);
-  if (!removed) return res.status(404).json({ error: "Account not found." });
-  res.json({ success: true });
+router.delete("/:channel/accounts/:accountId", async (req, res) => {
+  const { channel: channelId, accountId } = req.params;
+  const connection = connections.find(channelId, accountId);
+  if (!connection) return res.status(404).json({ error: "Account not found." });
+
+  // Best effort: the account is removed here even if the platform call fails.
+  let warning = null;
+  try {
+    await channels.get(channelId)?.disconnect?.(connection);
+  } catch (error) {
+    warning = `Removed here, but the platform still sends its events: ${describeApiError(error)}`;
+    log.warn("Platform disconnect failed", { channel: channelId, reason: warning });
+  }
+  connections.remove(channelId, accountId);
+  res.json({ success: true, warning });
 });
 
 module.exports = router;

@@ -86,3 +86,40 @@ test("the simulator answers without contacting the platform", async () => {
   reply.mock.restore();
   send.mock.restore();
 });
+
+test("disconnecting a Facebook Page also unsubscribes it at Meta", async () => {
+  connections.save({ channel: "facebook", accountId: "42", name: "Old Page", credentials: { accessToken: "PAGE42" } });
+  const unsubscribe = mock.method(graph, "delete", async () => ({ success: true }));
+  const res = await server.request("/api/platforms/facebook/accounts/42", { method: "DELETE", headers: { cookie } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(unsubscribe.mock.calls[0].arguments, ["/42/subscribed_apps", "PAGE42"]);
+  assert.equal(connections.find("facebook", "42"), null);
+  unsubscribe.mock.restore();
+});
+
+test("a failed unsubscribe still removes the Page and says so", async () => {
+  connections.save({ channel: "facebook", accountId: "43", name: "Page", credentials: { accessToken: "T" } });
+  const unsubscribe = mock.method(graph, "delete", async () => {
+    throw new Error("network down");
+  });
+  const body = await (
+    await server.request("/api/platforms/facebook/accounts/43", { method: "DELETE", headers: { cookie } })
+  ).json();
+  assert.match(body.warning, /still sends/);
+  assert.equal(connections.find("facebook", "43"), null);
+  unsubscribe.mock.restore();
+});
+
+test("only Pages in META_ALLOWED_PAGE_IDS are connected", () => {
+  const config = require("../src/config");
+  const { allowedPages } = require("../src/channels/meta/oauth");
+  const pages = [{ id: "1" }, { id: "2" }, { id: "3" }];
+  assert.equal(allowedPages(pages).length, 3, "an empty list allows every Page");
+  config.meta.allowedPageIds = ["2"];
+  try {
+    assert.deepEqual(allowedPages(pages), [{ id: "2" }]);
+    assert.throws(() => allowedPages([{ id: "9" }]), /META_ALLOWED_PAGE_IDS/);
+  } finally {
+    config.meta.allowedPageIds = [];
+  }
+});

@@ -37,6 +37,11 @@ module.exports = {
     return pages.length;
   },
 
+  /** Called before the connection is deleted, so Meta stops sending this Page's messages. */
+  async disconnect(connection) {
+    await oauth.unsubscribePage(connection.accountId, connection.credentials.accessToken);
+  },
+
   // Fallback for a single Page configured with PAGE_ACCESS_TOKEN instead of the login flow.
   staticAccounts: () =>
     config.meta.pageAccessToken ? [{ accountId: "env", name: "Page from PAGE_ACCESS_TOKEN" }] : [],

@@ -14,4 +14,5 @@ module.exports = {
     (await client.get(path, { ...(token && authorized(token)), params })).data,
   post: async (path, token, body, params) =>
     (await client.post(path, body, { ...authorized(token), params })).data,
+  delete: async (path, token) => (await client.delete(path, authorized(token))).data,
 };

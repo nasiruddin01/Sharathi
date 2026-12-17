@@ -35,6 +35,11 @@ const config = {
     verifyToken: env.META_VERIFY_TOKEN || "",
     redirectUri: env.META_REDIRECT_URI || "",
     pageAccessToken: env.PAGE_ACCESS_TOKEN || "",
+    // Meta hands back every Page the user ever allowed; only these are connected. Empty allows all.
+    allowedPageIds: (env.META_ALLOWED_PAGE_IDS || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
   },
 
   whatsapp: {
