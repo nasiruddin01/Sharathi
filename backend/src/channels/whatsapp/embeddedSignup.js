@@ -7,16 +7,36 @@ const log = require("../../lib/logger")("whatsapp-signup");
 
 /**
  * WhatsApp Embedded Signup: the organization's admin picks or creates a WhatsApp Business
- * account and number in Meta's popup, and the popup returns a code. The code becomes a
+ * account and number in Meta's signup dialog, which redirects back with a code. The code becomes a
  * business token that only reaches the accounts the admin granted to this app.
  */
 
 const appToken = () => `${config.meta.appId}|${config.meta.appSecret}`;
 
-async function exchangeCode(code) {
+/** Meta's signup dialog, opened as a full-page redirect so the code exchange knows the redirect URI. */
+function buildAuthUrl({ state, redirectUri, existingAppNumber }) {
+  const params = new URLSearchParams({
+    client_id: config.meta.appId,
+    redirect_uri: redirectUri,
+    state,
+    config_id: config.meta.whatsappConfigId,
+    response_type: "code",
+    override_default_response_type: "true",
+    extras: JSON.stringify({
+      setup: {},
+      sessionInfoVersion: "3",
+      // Keeps a number that is on the WhatsApp Business app working there too.
+      ...(existingAppNumber && { featureType: "whatsapp_business_app_onboarding" }),
+    }),
+  });
+  return `https://www.facebook.com/${config.meta.graphVersion}/dialog/oauth?${params}`;
+}
+
+async function exchangeCode(code, redirectUri) {
   const { access_token: accessToken } = await graph.get("/oauth/access_token", null, {
     client_id: config.meta.appId,
     client_secret: config.meta.appSecret,
+    redirect_uri: redirectUri,
     code,
   });
   return accessToken;
@@ -64,16 +84,28 @@ async function register(number, accessToken) {
  * Connects the numbers granted in Embedded Signup to one organization.
  * phoneNumberId, when the popup reported it, limits this to the number the admin just set up.
  */
-async function connect({ code, orgId, phoneNumberId }) {
+/** Runs one Meta call, turning a failure into a clear message that names the step. */
+async function step(name, call) {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    const reason = describeApiError(error);
+    log.warn("Embedded Signup step failed", { step: name, reason });
+    throw new HttpError(502, `WhatsApp setup failed while ${name}: ${reason}`);
+  }
+}
+
+async function connect({ code, orgId, redirectUri, phoneNumberId }) {
   if (!code) throw new HttpError(400, "Missing code from Meta.");
-  const accessToken = await exchangeCode(code);
-  const { wabaIds, expiresAt } = await grantedBusinessAccounts(accessToken);
+  const accessToken = await step("exchanging Meta's code", () => exchangeCode(code, redirectUri));
+  const { wabaIds, expiresAt } = await step("reading the shared accounts", () => grantedBusinessAccounts(accessToken));
   if (!wabaIds.length) throw new HttpError(400, "No WhatsApp Business account was shared with this app.");
 
   const taken = [];
   let connected = 0;
   for (const wabaId of wabaIds) {
-    const numbers = (await phoneNumbers(wabaId, accessToken)).filter(
+    const numbers = (await step("listing phone numbers", () => phoneNumbers(wabaId, accessToken))).filter(
       (number) => !phoneNumberId || String(number.id) === String(phoneNumberId),
     );
     if (!numbers.length) continue;
@@ -126,4 +158,4 @@ async function disconnect(connection) {
   if (!sharedWith) await graph.delete(`/${wabaId}/subscribed_apps`, accessToken);
 }
 
-module.exports = { connect, disconnect };
+module.exports = { buildAuthUrl, connect, disconnect };

@@ -1,6 +1,7 @@
 const config = require("../../config");
 const connections = require("../../repositories/connections");
 const graph = require("../meta/graphClient");
+const oauth = require("../meta/oauth");
 const embeddedSignup = require("./embeddedSignup");
 
 /** The number set in .env (the platform's own), if any. */
@@ -16,12 +17,17 @@ module.exports = {
   maxLength: 4096,
   requiredEnv: ["META_APP_ID", "META_APP_SECRET", "META_VERIFY_TOKEN", "META_WHATSAPP_CONFIG_ID"],
 
-  // Organizations connect their own numbers through Meta's Embedded Signup popup.
-  embeddedSignup: () =>
-    config.meta.appId && config.meta.appSecret && config.meta.whatsappConfigId
-      ? { appId: config.meta.appId, configId: config.meta.whatsappConfigId, graphVersion: config.meta.graphVersion }
-      : null,
-  connectEmbedded: embeddedSignup.connect,
+  // Organizations connect their own numbers through Meta's Embedded Signup dialog.
+  redirectUri: oauth.redirectUri,
+  // Offered on the dashboard as a second way to connect: a number already on the WhatsApp Business app.
+  connectOptions: [{ id: "existing", label: "Number already on WhatsApp Business app?" }],
+  buildAuthUrl: ({ state, options = {} }) =>
+    embeddedSignup.buildAuthUrl({
+      state,
+      redirectUri: oauth.redirectUri(),
+      existingAppNumber: options.existing === "1",
+    }),
+  handleCallback: ({ code, orgId }) => embeddedSignup.connect({ code, orgId, redirectUri: oauth.redirectUri() }),
   disconnect: embeddedSignup.disconnect,
 
   staticAccounts: () => (envNumber() ? [envNumber()] : []),

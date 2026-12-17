@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../lib/api';
 import { ChannelBadge } from '../lib/channels';
-import { connectWhatsApp } from '../lib/whatsappSignup';
 
 function CopyRow({ label, value }) {
   const [copied, setCopied] = useState(false);
@@ -27,39 +26,9 @@ function CopyRow({ label, value }) {
 }
 
 const buttonClass =
-  'px-3.5 py-2 bg-white/10 hover:bg-white/15 border border-border text-frost rounded-lg text-xs font-semibold transition-colors disabled:opacity-60';
+  'px-3.5 py-2 bg-white/10 hover:bg-white/15 border border-border text-frost rounded-lg text-xs font-semibold transition-colors';
 
-/** WhatsApp connects in Meta's popup on this page instead of a redirect. */
-function EmbeddedConnect({ channel, isConnected, onConnected, onError }) {
-  const [busy, setBusy] = useState(false);
-  const run = async (existingAppNumber) => {
-    setBusy(true);
-    onError('');
-    try {
-      const result = await connectWhatsApp(channel.embeddedSignup, { existingAppNumber });
-      onConnected(result);
-    } catch (err) {
-      onError(err.message);
-    }
-    setBusy(false);
-  };
-  return (
-    <div className="flex flex-col items-end gap-1">
-      <button onClick={() => run(false)} disabled={busy} className={buttonClass}>
-        {busy ? 'Waiting for Meta...' : isConnected ? 'Add number' : 'Connect'}
-      </button>
-      <button
-        onClick={() => run(true)}
-        disabled={busy}
-        className="text-[10px] text-mist/60 hover:text-frost disabled:opacity-60"
-      >
-        Number already on WhatsApp Business app?
-      </button>
-    </div>
-  );
-}
-
-function ChannelRow({ channel, onDisconnect, onConnected, onError }) {
+function ChannelRow({ channel, onDisconnect }) {
   const { accounts, setupNeeded } = channel;
   const isConnected = accounts.some((account) => !account.managedByEnv);
   // Tokens from .env are not checked against the platform, so do not claim they work.
@@ -82,16 +51,21 @@ function ChannelRow({ channel, onDisconnect, onConnected, onError }) {
             {channel.kind === 'comment' && ' · post comments only'}
           </div>
         </div>
-        {channel.canConnect && channel.embeddedSignup && (
-          <EmbeddedConnect channel={channel} isConnected={isConnected} onConnected={onConnected} onError={onError} />
-        )}
-        {channel.canConnect && !channel.embeddedSignup && (
-          <a
-            href={`/api/platforms/${channel.id}/connect`}
-            className={buttonClass}
-          >
-            {isConnected ? 'Reconnect' : 'Connect'}
-          </a>
+        {channel.canConnect && (
+          <div className="flex flex-col items-end gap-1">
+            <a href={`/api/platforms/${channel.id}/connect`} className={buttonClass}>
+              {isConnected ? 'Reconnect' : 'Connect'}
+            </a>
+            {channel.connectOptions.map((option) => (
+              <a
+                key={option.id}
+                href={`/api/platforms/${channel.id}/connect?option=${option.id}`}
+                className="text-[10px] text-mist/60 hover:text-frost"
+              >
+                {option.label}
+              </a>
+            ))}
+          </div>
         )}
       </div>
 
@@ -133,7 +107,6 @@ function ChannelRow({ channel, onDisconnect, onConnected, onError }) {
 function PlatformStatus() {
   const [channels, setChannels] = useState(null);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = useCallback(() => {
     api('/api/platforms')
@@ -144,15 +117,6 @@ function PlatformStatus() {
       .catch((err) => setError(err.message));
   }, []);
   useEffect(load, [load]);
-
-  const connected = (result) => {
-    setNotice(
-      result.taken?.length
-        ? `Connected. Skipped, because another organization already connected them: ${result.taken.join(', ')}`
-        : 'WhatsApp connected.',
-    );
-    load();
-  };
 
   const disconnect = async (channel, account) => {
     if (!window.confirm(`Disconnect ${account.name}? The agent will stop answering there.`)) return;
@@ -176,26 +140,12 @@ function PlatformStatus() {
           {error}
         </p>
       )}
-      {notice && (
-        <p role="status" className="mt-3 text-xs text-emerald-400">
-          {notice}
-        </p>
-      )}
       {channels === null ? (
         !error && <p className="py-6 text-xs text-mist/60">Loading channels...</p>
       ) : (
         <ul className="mt-2 divide-y divide-border">
           {channels.map((channel) => (
-            <ChannelRow
-              key={channel.id}
-              channel={channel}
-              onDisconnect={disconnect}
-              onConnected={connected}
-              onError={(message) => {
-                setError(message);
-                if (message) setNotice('');
-              }}
-            />
+            <ChannelRow key={channel.id} channel={channel} onDisconnect={disconnect} />
           ))}
         </ul>
       )}
