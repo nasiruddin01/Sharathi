@@ -8,7 +8,10 @@ const log = require("../lib/logger")("oauth");
 const router = express.Router();
 
 async function callback(req, res) {
-  const finish = (params) => res.redirect(`/?${new URLSearchParams(params)}`);
+  const finish = (params) => {
+    if (params.error) log.warn("Connection not completed", { reason: params.error });
+    res.redirect(`/?${new URLSearchParams(params)}`);
+  };
   if (!auth.isAuthenticated(req)) return finish({ error: "Please sign in and connect again." });
 
   const { code, state, error_description: denied, error } = req.query;
@@ -23,7 +26,7 @@ async function callback(req, res) {
   } catch (failure) {
     const reason = describeApiError(failure);
     log.error("Connection failed", { channel: channel.id, reason });
-    finish({ error: `${channel.label}: ${reason}` });
+    res.redirect(`/?${new URLSearchParams({ error: `${channel.label}: ${reason}` })}`);
   }
 }
 
