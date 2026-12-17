@@ -285,7 +285,7 @@ function ConversationsPanel({ fullHeight = false }) {
                       {/* Sender label and time */}
                       <div className="flex items-center gap-1.5 text-[10px] text-mist/50 mb-1 px-1">
                         <span className={`font-semibold ${isAssistant ? 'text-lime' : 'text-mist/70'}`}>
-                          {isAssistant ? 'Sharathi AI Agent' : 'User'}
+                          {isAssistant ? 'Dhoni AI Agent' : 'User'}
                         </span>
                         <span>•</span>
                         <span>{formatMsgTime(m.timestamp)}</span>

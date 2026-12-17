@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/banner.svg" alt="Sharathi — AI Social Messaging Agent by Riverborn" width="100%" />
+<img src="./docs/banner.svg" alt="Dhoni — AI Social Messaging Agent by Riverborn" width="100%" />
 
 <br/>
 
@@ -18,7 +18,9 @@
 
 ## What this is
 
-**Sharathi** is a multi-tenant omnichannel AI inbox built by Riverborn. Any business signs up, creates an organization, connects its own **Facebook, Instagram, WhatsApp, X and LinkedIn** accounts through each platform's login, and adds its company and product details. Its agent answers customers from those details only, and the organization's admin watches every conversation live.
+*Dhoni (ধ্বনি) was called Sharathi until December 2026; internal names such as the `sharathi` service, `/etc/sharathi/` and `/var/lib/sharathi/` are unchanged.*
+
+**Dhoni** is a multi-tenant omnichannel AI inbox built by Riverborn. Any business signs up, creates an organization, connects its own **Facebook, Instagram, WhatsApp, X and LinkedIn** accounts through each platform's login, and adds its company and product details. Its agent answers customers from those details only, and the organization's admin watches every conversation live.
 
 | Role | Can do | Cannot do |
 |---|---|---|
@@ -35,7 +37,7 @@ One social account belongs to one organization: an account another organization 
 | X | Encrypted X Chat DMs | "Connect" (OAuth 2.0), then `setup:x-keys` |
 | LinkedIn | Comments on the Page's posts | "Connect" (Community Management API) |
 
-LinkedIn has no public API for Page or member inboxes, so Sharathi answers public comments there, and only when a comment asks something. X retires its plain-text DM API on 31 December 2026, so Sharathi uses the encrypted X Chat API.
+LinkedIn has no public API for Page or member inboxes, so Dhoni answers public comments there, and only when a comment asks something. X retires its plain-text DM API on 31 December 2026, so Dhoni uses the encrypted X Chat API.
 
 <br/>
 
@@ -202,7 +204,7 @@ Every channel's webhook and redirect URL is listed under **Dashboard > Channels 
 
 **Facebook and Instagram.** In the Meta app add the Messenger and Instagram use cases, add `https://<host>/facebook-callback` under Facebook Login > Valid OAuth Redirect URIs, then run `npm run setup:meta -w backend -- https://<host> --apply` to point the webhooks at the server. Each organization's admin clicks Connect and picks Pages in Meta's dialog; they are saved to that organization. Meta returns every Page the person ever allowed this app, so disconnect any that do not belong. Disconnect also unsubscribes the Page at Meta. Until the Riverborn business is verified and Meta approves `pages_messaging`, `pages_show_list`, `pages_manage_metadata`, `instagram_manage_messages` and `business_management` for Advanced Access in App Review, only people with a role on the app get replies, so other businesses can connect but their customers are not answered yet. Approval needs no code change: switch the app to Live.
 
-**WhatsApp.** Each organization's admin clicks Connect and finishes Meta's Embedded Signup dialog, which redirects back to `/facebook-callback`: they pick or create a WhatsApp Business account and verify a number (or choose "Number already on WhatsApp Business app" to keep using the app on the phone). Sharathi subscribes the account to the webhook and registers the number. This needs a Facebook Login for Business configuration of the WhatsApp Embedded Signup kind, its ID in `META_WHATSAPP_CONFIG_ID`. Until the app is an approved Tech Provider, only businesses where you have a role can finish the popup. The template configuration's tokens last 60 days, and the dashboard shows when to reconnect.
+**WhatsApp.** Each organization's admin clicks Connect and finishes Meta's Embedded Signup dialog, which redirects back to `/facebook-callback`: they pick or create a WhatsApp Business account and verify a number (or choose "Number already on WhatsApp Business app" to keep using the app on the phone). Dhoni subscribes the account to the webhook and registers the number. This needs a Facebook Login for Business configuration of the WhatsApp Embedded Signup kind, its ID in `META_WHATSAPP_CONFIG_ID`. Until the app is an approved Tech Provider, only businesses where you have a role can finish the popup. The template configuration's tokens last 60 days, and the dashboard shows when to reconnect.
 
 For the default organization you can also add the WhatsApp use case, create a permanent System User token, and set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_BUSINESS_ACCOUNT_ID`. Rerun `setup:meta` to subscribe the business account. WhatsApp only allows free-form replies within 24 hours of the customer's last message, which is always true for an auto-reply.
 

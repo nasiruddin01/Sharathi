@@ -83,7 +83,7 @@ function App() {
         <div className="flex items-center gap-3">
           <RiverbornMark size={38} className="shadow-[0_4px_20px_rgba(212,245,60,0.25)] rounded-[10px]" />
           <div className="flex flex-col leading-tight">
-            <h1 className="text-xl font-bold tracking-tight text-frost">Sharathi</h1>
+            <h1 className="text-xl font-bold tracking-tight text-frost">Dhoni</h1>
             <span className="text-[10px] font-semibold tracking-wider text-mist/70 uppercase">
               {isSuperAdmin ? 'Platform admin' : organization?.name}
             </span>

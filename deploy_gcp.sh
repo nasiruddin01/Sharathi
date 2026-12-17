@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Deploys Sharathi to one Google Cloud VM with automatic HTTPS.
+# Deploys Dhoni to one Google Cloud VM with automatic HTTPS.
 # The first run creates a static IP and VM; later runs ship a new release.
 #
 #   ./deploy_gcp.sh

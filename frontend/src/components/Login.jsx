@@ -50,7 +50,7 @@ function Login({ onSuccess, allowSignup }) {
       >
         <div className="flex items-center gap-3">
           <RiverbornMark size={38} className="rounded-[10px]" />
-          <h1 className="text-xl font-bold text-frost">{isSignup ? 'Create your organization' : 'Sign in to Sharathi'}</h1>
+          <h1 className="text-xl font-bold text-frost">{isSignup ? 'Create your organization' : 'Sign in to Dhoni'}</h1>
         </div>
         {isSignup && (
           <Field label="Organization name" value={form.organization} onChange={update('organization')} autoFocus />
